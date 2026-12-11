@@ -1,5 +1,5 @@
 /* ============================================================
-   CONFIGURAÇÃO DO CONTROLE TST: DuoSST
+   CONFIGURAÇÃO DO CONTROLE TST – DuoSST
    ============================================================ */
 window.APP_CONFIG = {
   /* Configuração do projeto Firebase "controle-tst-duosst" */

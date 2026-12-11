@@ -1,4 +1,4 @@
-/* Gestão SST: adaptador para rodar fora do claude.ai (Netlify + Firebase).
+/* Gestão SST – adaptador para rodar fora do claude.ai (Netlify + Firebase).
    Implementa window.claude.use("db" | "user" | "assets" | "downloads") sobre Firebase Auth, Firestore e Storage. */
 (function(){
   "use strict";
@@ -34,25 +34,17 @@
     var esq=document.getElementById("lgEsqueci"); if(esq) esq.onclick=function(){ var em=document.getElementById("lgEmail").value.trim(); if(!em){ telaLogin("Digite seu e-mail e clique de novo em \"Esqueci a senha\"."); return; }
       firebase.auth().sendPasswordResetEmail(em).then(function(){ telaLogin("Enviamos um e-mail para você criar uma nova senha.",true); }).catch(function(){ telaLogin("Não foi possível enviar. Confira o e-mail."); }); };
     document.getElementById("lgForm").onsubmit=function(ev){ ev.preventDefault(); var em=document.getElementById("lgEmail").value.trim().toLowerCase(), se=document.getElementById("lgSenha").value; if(em&&em.indexOf("@")<0) em=em+"@duosst.app";
-      var p = criar ? firebase.auth().createUserWithEmailAndPassword(em,se).then(function(c){ try{ c.user.sendEmailVerification().catch(function(){}); }catch(e){} return c; }) : firebase.auth().signInWithEmailAndPassword(em,se);
+      var p = criar ? firebase.auth().createUserWithEmailAndPassword(em,se) : firebase.auth().signInWithEmailAndPassword(em,se);
       document.getElementById("lgMsg").textContent="Aguarde…";
       p.then(function(cred){ if(window.__verificarAcesso) window.__verificarAcesso(cred&&cred.user||firebase.auth().currentUser); });
       p.catch(function(e){ var c=(e&&e.code)||""; telaLogin(c.indexOf("email-already")>=0?"Este e-mail já tem conta. Use \"Entrar\".":c.indexOf("weak-password")>=0?"A senha precisa ter pelo menos 6 caracteres.":c.indexOf("invalid")>=0||c.indexOf("wrong")>=0||c.indexOf("not-found")>=0?"E-mail ou senha incorretos.":"Não foi possível entrar. Tente de novo."); }); };
   }
   function semAcesso(email){
     if(!wrap){ wrap=document.createElement("div"); wrap.className="lg-wrap"; document.body.appendChild(wrap); }
-    wrap.innerHTML='<div class="lg-box"><img src="'+logoSrc()+'" alt="DuoSST"><h1>Acesso ainda não liberado</h1><p>O e-mail <b>'+String(email).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];})+'</b> entrou, mas ainda não foi liberado pela gestora em Acessos ao portal.</p><p>Assim que ela liberar, clique em "Tentar de novo".</p>'+
+    wrap.innerHTML='<div class="lg-box"><img src="'+logoSrc()+'" alt="DuoSST"><h1>Acesso ainda não liberado</h1><p>O e-mail <b>'+email+'</b> entrou, mas ainda não foi liberado pela gestora em Acessos ao portal.</p><p>Assim que ela liberar, clique em "Tentar de novo".</p>'+
       '<button class="lg-btn" id="lgTenta">Tentar de novo</button><button type="button" class="lg-link" id="lgOutro">Entrar com outro e-mail</button></div>';
     document.getElementById("lgTenta").onclick=function(){ location.reload(); };
     document.getElementById("lgOutro").onclick=function(){ firebase.auth().signOut().then(function(){ modo="entrar"; telaLogin(); }); };
-  }
-  function telaConfirma(u,email){
-    if(!wrap){ wrap=document.createElement("div"); wrap.className="lg-wrap"; document.body.appendChild(wrap); }
-    wrap.innerHTML='<div class="lg-box"><img src="'+logoSrc()+'" alt="DuoSST"><h1>Confirme seu e-mail</h1><p>Enviamos uma mensagem para <b>'+String(email).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];})+'</b>. Abra o e-mail, clique no link de confirmação e depois volte aqui.</p><p>Olhe também a caixa de spam.</p>'+
-      '<button class="lg-btn" id="lgJa">Já confirmei</button><button type="button" class="lg-link" id="lgReenv">Reenviar e-mail de confirmação</button><button type="button" class="lg-link" id="lgOutro2">Entrar com outro e-mail</button><div class="lg-msg" id="lgMsg2"></div></div>';
-    document.getElementById("lgJa").onclick=function(){ u.reload().then(function(){ return u.getIdToken(true); }).then(function(){ location.reload(); }).catch(function(){ document.getElementById("lgMsg2").textContent="Não foi possível conferir. Tente de novo."; }); };
-    document.getElementById("lgReenv").onclick=function(){ u.sendEmailVerification().then(function(){ var m=document.getElementById("lgMsg2"); m.className="lg-msg ok"; m.textContent="E-mail reenviado."; }).catch(function(){ document.getElementById("lgMsg2").textContent="Aguarde alguns minutos para pedir outro e-mail."; }); };
-    document.getElementById("lgOutro2").onclick=function(){ firebase.auth().signOut().then(function(){ modo="entrar"; telaLogin(); }); };
   }
   function fechaLogin(){ if(wrap){ wrap.remove(); wrap=null; } }
   function botaoSair(){ var who=document.getElementById("who"); if(!who||document.getElementById("lgSair")) return; var b=document.createElement("button"); b.id="lgSair"; b.className="lg-sair"; b.textContent="Sair"; b.onclick=function(){ firebase.auth().signOut().then(function(){ location.reload(); }); }; who.parentNode.appendChild(b); }
@@ -63,43 +55,30 @@
   var auth=firebase.auth(), fs=firebase.firestore(), st=CFG.usarFotos===false?null:firebase.storage();
   var FP=firebase.firestore.FieldPath;
   var pronto, prontoP=new Promise(function(r){ pronto=r; }), usuario=null, master=false;
-  var entrou=false, minhasEmp=[];
+  var entrou=false;
   window.__verificarAcesso=function(u){
-    if(!u){ telaLogin(); return; }
-    if(entrou) return;
+    if(!u){ if(entrou){ location.reload(); return; } telaLogin(); return; }
+    if(entrou){ var atual=String(usuario&&usuario.email||"").toLowerCase(), novo=String(u&&u.email||"").toLowerCase(); if(atual&&novo!==atual) location.reload(); return; }
     var email=String(u.email||"").toLowerCase(); master=MASTERS.indexOf(email)>=0;
-    var ok = master ? Promise.resolve({lib:true,legado:true,emp:[]}) : fs.collection("acessos").doc(email).get().then(function(s){ var d=s.exists?s.data():{}; return {lib:s.exists,legado:d.legado===true,emp:d.empresaIds||[]}; }).catch(function(){ return {lib:false}; });
-    ok.then(function(r){ if(!r.lib){ semAcesso(email); return; }
-      if(!master&&!r.legado&&!u.emailVerified){ telaConfirma(u,email); return; }
-      minhasEmp=r.emp||[]; entrou=true; usuario=u; fechaLogin();
+    var ok = master ? Promise.resolve(true) : fs.collection("acessos").doc(email).get().then(function(s){ return s.exists; }).catch(function(){ return false; });
+    ok.then(function(lib){ if(!lib){ semAcesso(email); return; }
+      entrou=true; usuario=u; fechaLogin();
       fs.collection("perfis").doc(u.uid).set({email:email,nome:u.displayName||email.split("@")[0]},{merge:true}).catch(function(){});
       setTimeout(botaoSair,500); pronto(u); });
   };
   auth.onAuthStateChanged(function(u){ window.__verificarAcesso(u); });
 
   /* ---------- db ---------- */
-  /* Traduz o erro do Firebase. Só erro de permissão vira "invalid_argument" (o app entende como "sem permissão").
-     Falha de rede, tempo esgotado ou sessão vencida viram "unavailable", para o app não travar a sessão em "só visualização". */
-  function erro(e){ var c=String((e&&e.code)||"").replace(/^firestore\//,"");
-    var code=(c==="permission-denied"||c==="not-found"||c==="invalid-argument")?"invalid_argument":c==="resource-exhausted"?"quota_exceeded":"unavailable";
-    return {code:code,message:(e&&e.message)||String(e)}; }
-  /* Datas (Date) viram Timestamp do Firestore: as regras comparam o desligamento ("ate") com a hora do servidor, o que não funciona com texto. */
-  function conv(v){ if(v===undefined) return null; if(v===null) return null; if(v instanceof Date) return firebase.firestore.Timestamp.fromDate(v);
-    if(typeof v==="object" && typeof v.toDate==="function") return v;
-    if(typeof v==="number" && !isFinite(v)) return null;
-    if(Array.isArray(v)) return v.map(conv);
-    if(typeof v==="object" && Object.getPrototypeOf(v)===Object.prototype){ var r={}; Object.keys(v).forEach(function(k){ r[k]=conv(v[k]); }); return r; }
-    if(typeof v==="object") return JSON.parse(JSON.stringify(v));
-    return v; }
-  function limpa(o){ return conv(o); }
+  function erro(e){ var c=(e&&e.code)||""; var code=c==="permission-denied"||c==="not-found"||c==="invalid-argument"?"invalid_argument":c==="resource-exhausted"?"resource_exhausted":c==="unavailable"?"unavailable":"invalid_argument"; return {code:code,message:(e&&e.message)||String(e)}; }
+  function limpa(o){ return JSON.parse(JSON.stringify(o,function(k,v){ return v===undefined?null:v; })); }
   function snapDoc(s){ var d=s.exists?s.data():undefined; return {id:s.id,exists:!!s.exists,data:function(){ return d; },metadata:{fromCache:s.metadata.fromCache,hasPendingWrites:s.metadata.hasPendingWrites}}; }
   function folhas(obj,pref,out){ Object.keys(obj).forEach(function(k){ var v=obj[k], p=pref.concat([k]);
-      if(v&&typeof v==="object"&&!Array.isArray(v)&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).length) folhas(v,p,out); else out.push([p,v===undefined?null:v]); }); return out; }
+      if(v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length) folhas(v,p,out); else out.push([p,v===undefined?null:v]); }); return out; }
   function Doc(path){
     var ref=fs.doc(path);
     return {id:ref.id,path:path,
       get:function(){ return ref.get().then(snapDoc).catch(function(e){ if(e&&e.code==="permission-denied") return {id:ref.id,exists:false,data:function(){},metadata:{fromCache:false,hasPendingWrites:false}}; throw erro(e); }); },
-      set:function(d,opt){ var x=limpa(d); return (opt&&opt.mergeFields?ref.set(x,{mergeFields:opt.mergeFields}):opt&&opt.merge?ref.set(x,{merge:true}):ref.set(x)).catch(function(e){ throw erro(e); }); },
+      set:function(d){ return ref.set(limpa(d)).catch(function(e){ throw erro(e); }); },
       update:function(d){ var f=folhas(limpa(d),[],[]); if(!f.length) return Promise.resolve(); var args=[]; f.forEach(function(x){ args.push(new (Function.prototype.bind.apply(FP,[null].concat(x[0])))(),x[1]); });
         return ref.update.apply(ref,args).catch(function(e){ throw erro(e); }); },
       delete:function(){ return ref.delete().catch(function(e){ throw erro(e); }); },
@@ -109,10 +88,10 @@
     };
   }
   var OPS={"==":function(a,b){return a===b;},"!=":function(a,b){return a!==b;},"<":function(a,b){return a<b;},"<=":function(a,b){return a<=b;},">":function(a,b){return a>b;},">=":function(a,b){return a>=b;},
-    "in":function(a,b){return b.indexOf(a)>=0;},"not-in":function(a,b){return b.indexOf(a)<0;},"array-contains":function(a,b){return Array.isArray(a)&&a.indexOf(b)>=0;},"array-contains-any":function(a,b){return Array.isArray(a)&&b.some(function(x){return a.indexOf(x)>=0;});}};
+    "in":function(a,b){return b.indexOf(a)>=0;},"not-in":function(a,b){return b.indexOf(a)<0;},"array-contains":function(a,b){return Array.isArray(a)&&a.indexOf(b)>=0;}};
   function Query(path,filtros,ordem,lim){
     function montar(){ var q=fs.collection(path), usouLista=false;
-      filtros.forEach(function(f){ if(f[1]==="=="){ q=q.where(f[0],"==",f[2]); } else if((f[1]==="in"||f[1]==="array-contains"||f[1]==="array-contains-any")&&!usouLista){ usouLista=true; q=q.where(f[0],f[1],f[2]); } }); return q; }
+      filtros.forEach(function(f){ if(f[1]==="=="){ q=q.where(f[0],"==",f[2]); } else if((f[1]==="in"||f[1]==="array-contains")&&!usouLista){ usouLista=true; q=q.where(f[0],f[1],f[2]); } }); return q; }
     function aplicar(docs){ var l=docs.map(function(s){ return {id:s.id,data:s.data()}; }).filter(function(x){ return filtros.every(function(f){ return OPS[f[1]](x.data[f[0]],f[2]); }); });
       if(ordem){ l.sort(function(a,b){ var va=a.data[ordem[0]], vb=b.data[ordem[0]]; if(va===vb) return 0; if(va===undefined) return 1; if(vb===undefined) return -1; return (va<vb?-1:1)*(ordem[1]==="desc"?-1:1); }); }
       else l.sort(function(a,b){ return a.id<b.id?-1:a.id>b.id?1:0; });
@@ -131,15 +110,7 @@
     return Object.assign({},q,{path:path,
       doc:function(id){ return Doc(path+"/"+(id||fs.collection(path).doc().id)); },
       add:function(d){ var r=fs.collection(path).doc(); return r.set(limpa(d)).then(function(){ return Doc(path+"/"+r.id); }).catch(function(e){ throw erro(e); }); } }); }
-  /* Transação (ler e gravar sem corrida) e lote (várias gravações de uma vez, tudo ou nada) */
-  function runTransaction(fn){ return fs.runTransaction(function(tx){ return fn({
-      get:function(p){ return tx.get(fs.doc(p)).then(snapDoc); },
-      set:function(p,d){ tx.set(fs.doc(p),limpa(d)); } }); }).catch(function(e){ if(e&&e.code==="ja_existe") throw e; throw erro(e); }); }
-  function batch(){ var b=fs.batch(); var o={
-      set:function(p,d){ b.set(fs.doc(p),limpa(d)); return o; },
-      update:function(p,d){ var f=folhas(limpa(d),[],[]); if(!f.length) return o; var args=[]; f.forEach(function(x){ args.push(new (Function.prototype.bind.apply(FP,[null].concat(x[0])))(),x[1]); }); b.update.apply(b,[fs.doc(p)].concat(args)); return o; },
-      commit:function(){ return b.commit().catch(function(e){ throw erro(e); }); } }; return o; }
-  var dbApi={doc:function(p){ return Doc(p); },collection:function(p){ return Col(p); },runTransaction:runTransaction,batch:batch};
+  var dbApi={doc:function(p){ return Doc(p); },collection:function(p){ return Col(p); }};
 
   /* ---------- user ---------- */
   var nomes={};
@@ -173,12 +144,8 @@
       if(blob.size>LIMITE) return Promise.reject({code:"too_large",message:"Arquivo acima de 5 MB"});
       var ref=fs.collection("arquivos").doc();
       return lerBase64(blob).then(function(b64){ var partes=[]; for(var i=0;i<b64.length;i+=PARTE) partes.push(b64.slice(i,i+PARTE));
-        var emp=""; try{ emp=typeof window.__empresaAtual==="function"?window.__empresaAtual():""; }catch(e){}
-        var meta={tipo:tipo,tamanho:blob.size,partes:partes.length,criadoEm:new Date().toISOString(),por:usuario?usuario.uid:""};
-        /* vincula o arquivo à empresa: as regras só deixam ler quem é dessa empresa */
-        if(!master) meta.empresaIds=(emp&&minhasEmp.indexOf(emp)>=0)?[emp]:minhasEmp.slice(0,30); else if(emp) meta.empresaIds=[emp];
-        var b=fs.batch(); b.set(ref,meta); partes.forEach(function(pt,i){ b.set(ref.collection("p").doc(String(i)),{d:pt}); });
-        return b.commit();
+        var p=Promise.resolve(); partes.forEach(function(pt,i){ p=p.then(function(){ return ref.collection("p").doc(String(i)).set({d:pt}); }); });
+        return p.then(function(){ return ref.set({tipo:tipo,tamanho:blob.size,partes:partes.length,criadoEm:new Date().toISOString(),por:usuario?usuario.uid:""}); });
       }).then(function(){ return {id:"fs:"+ref.id,url:"#fsfile-"+ref.id,sizeBytes:blob.size,contentType:tipo}; }).catch(function(e){ throw {code:e&&e.code==="too_large"?"too_large":"upstream_error",message:String(e&&e.message)}; }); },
     delete:function(id){ var fid=String(id).replace(/^fs:/,""); var ref=fs.collection("arquivos").doc(fid);
       return ref.get().then(function(s){ var n=s.exists?(s.data().partes||0):0; var ps=[]; for(var i=0;i<n;i++) ps.push(ref.collection("p").doc(String(i)).delete()); return Promise.all(ps); }).then(function(){ return ref.delete(); }).then(function(){ return {deleted:true}; }).catch(function(){ return {deleted:false}; }); },
