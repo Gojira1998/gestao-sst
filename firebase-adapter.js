@@ -1,4 +1,4 @@
-/* Gestão SST – adaptador para rodar fora do claude.ai (Netlify + Firebase).
+/* Gestão SST · adaptador para rodar fora do claude.ai (Netlify + Firebase).
    Implementa window.claude.use("db" | "user" | "assets" | "downloads") sobre Firebase Auth, Firestore e Storage. */
 (function(){
   "use strict";
